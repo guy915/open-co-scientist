@@ -36,7 +36,8 @@ npm run studio               # live preview / scrubbing
 
 - `src/launch/` — the film's scenes; `src/shared/` — the primitives they use (type reveals, lockup,
   floating UI card, prompt box, Elo chart, the app's MD3 shapes in `md3_shapes.ts`).
-- `public/ui/` — real screens captured from production by `scripts/capture_ui.mjs` (demo run 285b7684).
+- `public/ui/` — real screens captured from production by `scripts/capture_ui.mjs` (demo run 285b7684). The demo run has since been replaced
+  in production, so use these archived screenshots to reproduce the film.
 - `public/hero/` — the 3D glass flask (gitignored, 54 MB). Regenerate with
   `/Applications/Blender.app/Contents/MacOS/Blender -b -P blender/hero_flask.py -- "$PWD/public/hero" 120 1000 32`.
 - `scripts/render_master.py` — the YouTube master. The film is authored at 30 fps; `Launch-Master`
