@@ -1,0 +1,7 @@
+node_modules/
+out/
+renders/*
+!renders/Open-Co-Scientist-Launch-Thumbnail.png
+# Reproducible: blender/hero_flask.py renders it (~20 min, see README).
+public/hero/
+public/audio/
