@@ -35,6 +35,8 @@ or endorsed by Google.
   <sub>An illustrative Express workflow with scripted responses and sample results, shown at double speed.</sub>
 </p>
 
+[Watch the launch film on YouTube](https://www.youtube.com/watch?v=Wnhe8a8kKc0) · [Trailer source files](docs/media/trailer/README.md)
+
 ## How a run works
 
 <p align="center">
