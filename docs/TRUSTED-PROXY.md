@@ -15,6 +15,11 @@ the range to include private service traffic. `FORWARDED_ALLOW_IPS` does not
 configure this adapter. With the new setting absent, forwarding headers are
 ignored and the original peer remains the host bucket.
 
+Behind Cloudflare Tunnel, the visitor address arrives in `CF-Connecting-IP`
+instead. Set `COSCIENTIST_TRUSTED_PROXY_HEADER=cf-connecting-ip` and trust only
+the network that the `cloudflared` container uses. Only `x-real-ip` (the
+default) and `cf-connecting-ip` are accepted; any other value fails startup.
+
 Railway documents `X-Real-IP` as the client-address header in its
 [technical specifications](https://docs.railway.com/networking/public-networking/specs-and-limits#technical-specifications).
 Before opening public admission, verify the deployment's edge peer and

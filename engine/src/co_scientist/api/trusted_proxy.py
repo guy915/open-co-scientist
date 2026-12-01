@@ -10,6 +10,16 @@ from co_scientist.api.operator_access import has_admin_token
 
 ProxyNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
+# Railway's edge sends X-Real-IP; Cloudflare Tunnel sends CF-Connecting-IP.
+VISITOR_HEADERS = frozenset({"x-real-ip", "cf-connecting-ip"})
+
+
+def visitor_header_name(value: str) -> bytes:
+    name = value.strip().lower() or "x-real-ip"
+    if name not in VISITOR_HEADERS:
+        raise ValueError("invalid trusted proxy header configuration")
+    return name.encode("ascii")
+
 
 def trusted_networks(value: str) -> tuple[ProxyNetwork, ...]:
     if not value.strip():
@@ -34,17 +44,22 @@ def _address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
     return address
 
 
-def _visitor_header(scope: Scope) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
-    values = [value for name, value in scope["headers"] if name == b"x-real-ip"]
+def _visitor_header(
+    scope: Scope, header: bytes = b"x-real-ip"
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    values = [value for name, value in scope["headers"] if name == header]
     if len(values) != 1:
         raise ValueError
     return _address(values[0].decode("ascii").strip())
 
 
 class TrustedProxyMiddleware:
-    def __init__(self, app: ASGIApp, networks: tuple[ProxyNetwork, ...]) -> None:
+    def __init__(
+        self, app: ASGIApp, networks: tuple[ProxyNetwork, ...], header: bytes = b"x-real-ip"
+    ) -> None:
         self.app = app
         self.networks = networks
+        self.header = header
 
     async def _dispatch(
         self, scope: Scope, receive: Receive, send: Send, peer: str | None, trusted: bool
@@ -59,7 +74,7 @@ class TrustedProxyMiddleware:
             else:
                 visitor = scope.get("client")
                 try:
-                    header_ip = str(_visitor_header(scope))
+                    header_ip = str(_visitor_header(scope, self.header))
                 except (UnicodeDecodeError, ValueError):
                     header_ip = None
                 response = JSONResponse(
@@ -99,7 +114,7 @@ class TrustedProxyMiddleware:
             )
             return
         try:
-            visitor = _visitor_header(scope)
+            visitor = _visitor_header(scope, self.header)
         except (UnicodeDecodeError, ValueError):
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
@@ -110,7 +125,7 @@ class TrustedProxyMiddleware:
             return
         forwarded: Scope = dict(scope)
         forwarded["client"] = (str(visitor), 0)
-        # Railway's edge terminates TLS and supplies X-Real-IP. Arbitrary XFF
+        # The edge terminates TLS and supplies the visitor header. Arbitrary XFF
         # chains are not an authority for either the visitor or the scheme.
         forwarded["scheme"] = "wss" if scope["type"] == "websocket" else "https"
         await self._dispatch(forwarded, receive, send, str(address), True)
