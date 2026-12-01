@@ -15,6 +15,7 @@ from co_scientist.core.constants import (
 )
 from co_scientist.core.exceptions import TASK_CONTROL_FLOW_ERRORS
 from co_scientist.domains.research_state.models import (
+    UNDERMINED_VERDICT,
     Hypothesis,
     MetricDeltas,
     create_metrics_update,
@@ -50,7 +51,9 @@ from co_scientist.science.schemas.review import (
 logger = logging.getLogger(__name__)
 
 
-_VALID_VERDICTS = frozenset({"holds", "weakened", "undermined"})
+WEAKENED_VERDICT = "weakened"
+
+_VALID_VERDICTS = frozenset({"holds", WEAKENED_VERDICT, UNDERMINED_VERDICT})
 
 
 def has_valid_verification(result: Mapping[str, Any] | None) -> bool:
@@ -191,7 +194,39 @@ async def _verify_one(
     evidence_context: str,
 ) -> dict[str, Any] | None:
     evidence_context = _augment_evidence_context_with_meta_review(evidence_context, context.state)
-    return await _verify_within_semaphore(semaphore, hypothesis, context, evidence_context)
+    result = await _verify_within_semaphore(semaphore, hypothesis, context, evidence_context)
+    return None if result is None else supported_verdict(result)
+
+
+# A verdict the result's own probes do not support.
+DOWNGRADED_VERDICT_KEY = "verdict_downgraded_from"
+
+
+def _names_a_failed_fundamental(result: Mapping[str, Any]) -> bool:
+    """ "Undermined" is reserved for a fundamental assumption that fails, and
+    the schema makes the model say which one. Prose certainty is not that."""
+    probes = result.get("probes")
+    if isinstance(probes, list) and any(
+        isinstance(probe, Mapping) and probe.get("assumption_is_fundamental") for probe in probes
+    ):
+        return True
+    sub_assumptions = result.get("sub_assumptions")
+    return isinstance(sub_assumptions, list) and any(
+        isinstance(item, Mapping) and item.get("status") == "likely_false"
+        for item in sub_assumptions
+    )
+
+
+def supported_verdict(result: dict[str, Any]) -> dict[str, Any]:
+    """Demotion below sound ideas is the heaviest thing a verdict does, so an
+    unsupported "undermined" becomes "weakened": gaps the probes did record."""
+    if result.get("verdict") != UNDERMINED_VERDICT or _names_a_failed_fundamental(result):
+        return result
+    logger.info(
+        "Deep verification returned 'undermined' with no fundamental assumption "
+        "marked as failing; recording 'weakened' instead"
+    )
+    return {**result, "verdict": WEAKENED_VERDICT, DOWNGRADED_VERDICT_KEY: UNDERMINED_VERDICT}
 
 
 async def _verify_within_semaphore(

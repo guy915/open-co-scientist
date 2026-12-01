@@ -42,7 +42,9 @@ async def test_two_idea_tournament_buys_one_call_and_keeps_elo_provenance(
     matchup = result["tournament_matchups"][0]
     assert matchup["debate_turns"] == 1
     assert sum(h.total_matches for h in pool) == 2
-    assert sorted(h.elo_rating for h in pool) == [1184, 1216]
+    # K is scaled by how decisive the verdict was, so a high-confidence
+    # win moves more than the base K-factor alone.
+    assert sorted(h.elo_rating for h in pool) == [1176, 1224]
     assert matchup["debate_transcript"][0]["valid_output"] is True
 
 
