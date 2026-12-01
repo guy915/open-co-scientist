@@ -340,3 +340,52 @@ async def test_proxy_diagnostics_do_not_intercept_other_methods() -> None:
     )
     assert scopes[0]["method"] == "POST"
     assert messages == []
+
+
+@pytest.mark.asyncio
+async def test_a_cloudflare_tunnel_peer_supplies_the_visitor_in_cf_connecting_ip() -> None:
+    scopes: list[Scope] = []
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        scopes.append(scope)
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        return None
+
+    from co_scientist.api.trusted_proxy import visitor_header_name
+
+    middleware = TrustedProxyMiddleware(
+        app, trusted_networks("172.30.0.0/24"), visitor_header_name("CF-Connecting-IP")
+    )
+    await middleware(
+        {
+            "type": "http",
+            "client": ("172.30.0.5", 4000),
+            "scheme": "http",
+            # A forged Railway header must not select the visitor behind Cloudflare.
+            "headers": [(b"x-real-ip", b"203.0.113.7"), (b"cf-connecting-ip", b"198.51.100.9")],
+            "method": "GET",
+            "path": "/",
+        },
+        receive,
+        send,
+    )
+    assert scopes[0]["client"] == ("198.51.100.9", 0)
+    assert scopes[0]["scheme"] == "https"
+
+
+@pytest.mark.parametrize("value", ["x-forwarded-for", "forwarded", "bad"])
+def test_only_known_edge_visitor_headers_can_be_configured(value: str) -> None:
+    from co_scientist.api.trusted_proxy import visitor_header_name
+
+    with pytest.raises(ValueError, match=r"^invalid trusted proxy header configuration$"):
+        visitor_header_name(value)
+
+
+def test_the_visitor_header_defaults_to_railway() -> None:
+    from co_scientist.api.trusted_proxy import visitor_header_name
+
+    assert visitor_header_name("") == b"x-real-ip"
