@@ -33,7 +33,7 @@ def _hyp(hyp_id: str, wins: int = 0, losses: int = 0) -> Hypothesis:
 
 def _pool(unmatched: int, covered: int = 0) -> list[Hypothesis]:
     return [_hyp(f"u{i}") for i in range(unmatched)] + [
-        _hyp(f"c{i}", wins=1, losses=1) for i in range(covered)
+        _hyp(f"c{i}", wins=2, losses=1) for i in range(covered)
     ]
 
 
@@ -60,8 +60,8 @@ def test_one_match_each_still_opens_a_settlement_episode() -> None:
 
     assert delta["next_task"] == TaskType.RANK.value
     book = delta["orchestrator_state"]
-    assert book["settlement_allowance"] == 4
-    assert book["owed_at_last_settlement"] == 5
+    assert book["settlement_allowance"] == 9
+    assert book["owed_at_last_settlement"] == 10
 
 
 @pytest.mark.parametrize(

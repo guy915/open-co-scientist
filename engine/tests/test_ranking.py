@@ -67,7 +67,7 @@ def _hyp(text: str = "a hypothesis", **overrides: Any) -> Hypothesis:
 async def test_ranking_node_is_a_no_op_once_the_budget_is_spent() -> None:
     from co_scientist.domains.research_state.models import ExecutionMetrics
 
-    hypotheses = [_hyp(text=f"h{i}", win_count=1, loss_count=1) for i in range(4)]
+    hypotheses = [_hyp(text=f"h{i}", win_count=2, loss_count=1) for i in range(4)]
     state = make_state(
         hypotheses=hypotheses,
         tournament_pairs=6,
@@ -85,7 +85,7 @@ def test_unrankable_ideas_do_not_hold_the_coverage_floor_open() -> None:
     from co_scientist.science.scheduling.tournament import remaining_ranking_rounds
 
     hypotheses = [
-        _hyp(text="played", win_count=1, loss_count=1),
+        _hyp(text="played", win_count=2, loss_count=1),
         _hyp(text="blocked", review_disposition="evidence_blocked"),
         _hyp(text="rejected", review_disposition="non_novel"),
     ]
@@ -177,3 +177,35 @@ def test_pair_selection_still_reads_raw_elo() -> None:
         "unplayed-high",
         "played-low",
     ]
+
+
+def test_one_win_and_one_loss_do_not_cancel_back_to_the_seed() -> None:
+    """A split record read as exactly the seed rating is indistinguishable
+    from never having been matched."""
+    from co_scientist.core.constants import INITIAL_ELO_RATING
+    from co_scientist.science.ranking.ranking_debate import (
+        calculate_elo_update,
+        effective_k_factor,
+    )
+
+    won, lost = calculate_elo_update(
+        INITIAL_ELO_RATING,
+        INITIAL_ELO_RATING,
+        k_factor=effective_k_factor(24, 0, "high"),
+        loser_k_factor=effective_k_factor(24, 0, "high"),
+    )
+    final, _ = calculate_elo_update(
+        lost,
+        won,
+        k_factor=effective_k_factor(24, 1, "low"),
+        loser_k_factor=effective_k_factor(24, 1, "low"),
+    )
+
+    assert final != INITIAL_ELO_RATING
+
+
+def test_every_idea_is_owed_an_odd_number_of_matches() -> None:
+    """An even floor lets a whole pool finish on a balanced record."""
+    from co_scientist.core.constants import TOURNAMENT_MIN_MATCHES_PER_HYPOTHESIS
+
+    assert TOURNAMENT_MIN_MATCHES_PER_HYPOTHESIS % 2 == 1

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from co_scientist.core.constants import TOURNAMENT_MIN_MATCHES_PER_HYPOTHESIS
 from co_scientist.domains.chat.repository import messages
 from co_scientist.domains.research_state.models import (
     ExecutionMetrics,
@@ -165,8 +166,8 @@ def _as_finalist(hypothesis: Hypothesis) -> Hypothesis:
 
 
 def _viable_hypotheses(count: int, played: bool = False) -> list[Hypothesis]:
-    # Budget-exhaustion fixtures must mark pools played because unmatched ideas
-    # are still owed a first match.
+    # Budget-exhaustion fixtures must mark pools played to the coverage floor,
+    # because ideas short of it are still owed a match.
     text = "Mechanism {i} accelerates ATP recovery."
     hypotheses = [
         Hypothesis(text=text.format(i=i), literature_grounding=text.format(i=i))
@@ -176,7 +177,7 @@ def _viable_hypotheses(count: int, played: bool = False) -> list[Hypothesis]:
         hypothesis.review_disposition = "viable"
         _add_fixture_review(hypothesis)
         if played:
-            hypothesis.win_count = 1
+            hypothesis.win_count = TOURNAMENT_MIN_MATCHES_PER_HYPOTHESIS - 1
             hypothesis.loss_count = 1
     return hypotheses
 

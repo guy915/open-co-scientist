@@ -106,9 +106,11 @@ ELO_K_ANNEALING_HALF_LIFE: Final = 0
 ELO_K_ANNEALED_MINIMUM: Final = 6
 # A quarter-base floor keeps annealed ratings from freezing completely.
 
-ELO_MARGIN_VICTORY_SCALE: Final = 0.0
-# The judge exposes confidence rather than score margin; map it only for
-# explicit local scaling.
+ELO_MARGIN_VICTORY_SCALE: Final = 0.5
+# The judge exposes confidence rather than score margin, so confidence stands
+# in for it. A fixed K makes one win and one loss between equally rated ideas
+# cancel to the seed exactly, which reads as "never matched"; scaling K by how
+# decisive the verdict was separates a split record into a real rating.
 
 ELO_MARGIN_MULTIPLIER_CAP: Final = 5.0
 # The reference schedule caps margin-scaled K at five times its base.
@@ -117,9 +119,10 @@ SINGLE_TURN_DEBATE_TURNS: Final = 1
 
 ELO_UPSET_MARGIN: Final = 100
 
-TOURNAMENT_MIN_MATCHES_PER_HYPOTHESIS: Final = 2
-# One seeded match yields only two ratings; coverage floor and matchmaker must
-# agree on two.
+TOURNAMENT_MIN_MATCHES_PER_HYPOTHESIS: Final = 3
+# One seeded match yields only two ratings, and two leave most ideas on an
+# even record near the seed; an odd floor gives every idea a rating its own
+# results earned. Coverage floor and matchmaker must agree on this number.
 
 TOURNAMENT_MATCHES_PER_HYPOTHESIS: Final = 3
 # Budget scales with the growing pool so late evolutionary children retain

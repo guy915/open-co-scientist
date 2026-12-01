@@ -139,3 +139,64 @@ async def test_verification_grounds_probes_in_corpus_when_mcp_down(
     result_errors = output["hypotheses"][0].enrichments["deep_verification"]["retrieval_errors"]
     assert dve.CORPUS_FALLBACK_NOTE in result_errors
     assert output["hypotheses"][0].deep_verification_verdict == "holds"
+
+
+async def test_undermined_needs_a_failing_fundamental_assumption(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Undermined demotes an idea below sound ones, so it must rest on an
+    assumption the verifier itself called fundamental."""
+    mock_call_llm_json(
+        monkeypatch,
+        leaf,
+        make_verification_response(verdict="undermined"),
+    )
+
+    hypothesis = _finalist("thin evidence, no fundamental failure")
+    await dv.deep_verification_node(make_state(hypotheses=[hypothesis]))
+
+    assert hypothesis.deep_verification_verdict == "weakened"
+    assert hypothesis.enrichments["deep_verification"][dv.DOWNGRADED_VERDICT_KEY] == "undermined"
+
+
+async def test_undermined_survives_when_a_fundamental_assumption_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mock_call_llm_json(
+        monkeypatch,
+        leaf,
+        make_verification_response(
+            verdict="undermined",
+            probes=[
+                {
+                    "question": "q",
+                    "answer": "a",
+                    "reasoning": "r",
+                    "assumption_is_fundamental": True,
+                }
+            ],
+        ),
+    )
+
+    hypothesis = _finalist("a load-bearing assumption fails")
+    await dv.deep_verification_node(make_state(hypotheses=[hypothesis]))
+
+    assert hypothesis.deep_verification_verdict == "undermined"
+
+
+async def test_a_likely_false_sub_assumption_also_supports_undermined(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mock_call_llm_json(
+        monkeypatch,
+        leaf,
+        make_verification_response(
+            verdict="undermined",
+            sub_assumptions=[{"assumption": "s", "verification": "v", "status": "likely_false"}],
+        ),
+    )
+
+    hypothesis = _finalist("a sub-assumption points the other way")
+    await dv.deep_verification_node(make_state(hypotheses=[hypothesis]))
+
+    assert hypothesis.deep_verification_verdict == "undermined"
