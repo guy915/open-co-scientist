@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Railway bakes engine source at build time; compose installs its mounted checkout at startup.
+# Production bakes engine source at build time; local compose installs its mounted checkout at startup.
 # Digest pins keep base images reproducible.
 FROM litestream/litestream:0.5.17-scratch@sha256:f757c70d070ac278d45b8847d31a54ab2de24de5e77b09018c642eca263e3967 AS litestream
 
@@ -42,8 +42,8 @@ RUN mkdir -p /workspace/co-scientist-engine/src \
 
 # Only the SQLite store belongs on the persistent volume.
 ENV COSCIENTIST_DB_PATH=/app/data/coscientist.db
-# Railway overlays /app/data with a root-owned volume at runtime; image chown cannot reach it.
-# RAILWAY_RUN_UID=0 is required for SQLite writes on that mount.
+# Production overlays /app/data with a root-owned bind mount; image chown cannot reach it.
+# The API container runs as root (Compose user 0:0) for SQLite writes on that mount.
 RUN mkdir -p /app/data \
     && chown -R coscientist:coscientist /app /workspace/co-scientist-engine
 
@@ -58,7 +58,7 @@ COPY --chown=coscientist:coscientist vendor/science-skills/ ./vendor/science-ski
 # Skills remain opt-in per workspace; installing the bundle does not enable every node.
 # Third-party notices must remain available for report attribution.
 ENV COSCIENTIST_SKILLS_DIR=/app/vendor/science-skills/skills
-# Railway shows log lines as they are written, not when a buffer fills.
+# Container logs show lines as they are written, not when a buffer fills.
 ENV PYTHONUNBUFFERED=1
 
 USER coscientist

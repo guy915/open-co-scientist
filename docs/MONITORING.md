@@ -1,15 +1,16 @@
 # Monitoring
 
-Railway's healthcheck runs only while a deploy goes live; after that only
-the monitors below poll the service. This guide lists what exists and where
+Docker's healthcheck restarts nothing on its own and nobody reads it after a
+deploy; only the monitors below poll the service. This guide lists what exists and where
 the code hooks in.
 
 ## Uptime
 
 Use UptimeRobot with a five-minute interval and web/app notifications only.
 Remove email contacts/actions and disable personal email subscriptions.
-Keep the Azure budget email alert as the only email alert. Railway's deploy
-healthcheck does not replace these recurring monitors.
+Keep the Azure budget email alert and the Cloudflare tunnel-health
+notification (degraded or down) as the only email alerts. The container
+healthchecks do not replace these recurring monitors.
 
 | Monitor | URL | Alert when |
 |---|---|---|
@@ -21,7 +22,7 @@ healthcheck does not replace these recurring monitors.
 terminally failed task or low disk report `"status":"degraded"` with 200, so
 the keyword monitor is what catches them. The public response hides check
 detail, so it is safe to poll. Do not monitor the MCP service: it is private
-to Railway's network.
+to the VM's Compose network.
 
 For all three monitors: interval **300 seconds**, timeout **30 seconds**,
 notification threshold **0 minutes**, recurrence **0**, and recovery
@@ -41,8 +42,8 @@ protocol) with one project for the API and one for the frontend.
 
 | Where | Variable | Value |
 |---|---|---|
-| Railway, api | `SENTRY_DSN` | the API project's DSN |
-| Railway, api | `SENTRY_ENVIRONMENT` | `production` |
+| VM `api.env` | `SENTRY_DSN` | the API project's DSN |
+| VM `api.env` | `SENTRY_ENVIRONMENT` | `production` |
 | Frontend host, build environment | `VITE_SENTRY_DSN` | the frontend project's DSN |
 
 Both SDKs stay off while their DSN is unset, so local runs, CI and forks
@@ -95,10 +96,10 @@ with a free tier (Grafana Cloud Traces, Honeycomb or similar).
 
 | Where | Variable | Value |
 |---|---|---|
-| Railway, api | `OTEL_EXPORTER_OTLP_ENDPOINT` | the backend's OTLP/HTTP endpoint |
-| Railway, api | `OTEL_EXPORTER_OTLP_HEADERS` | its auth header, e.g. `Authorization=Basic ...` |
-| Railway, api | `OTEL_SERVICE_NAME` | `co-scientist-api` |
-| Railway, api (optional) | `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | `parentbased_traceidratio`, `1.0` for count/token triggers |
+| VM `api.env` | `OTEL_EXPORTER_OTLP_ENDPOINT` | the backend's OTLP/HTTP endpoint |
+| VM `api.env` | `OTEL_EXPORTER_OTLP_HEADERS` | its auth header, e.g. `Authorization=Basic ...` |
+| VM `api.env` | `OTEL_SERVICE_NAME` | `co-scientist-api` |
+| VM `api.env` (optional) | `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | `parentbased_traceidratio`, `1.0` for count/token triggers |
 
 The privacy projection at the exporter accepts only fixed classifications,
 UUID task/run references and numeric usage. The exported fields below are the

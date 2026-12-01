@@ -8,20 +8,27 @@ invariants are also summarised in the [root AGENTS.md](../AGENTS.md)
 Production hosting section; keep the two in sync when either changes.
 
 [LAUNCH.md](LAUNCH.md) covers release validation, backup and restore, and
-repository publication. Deployment settings live in the hosting dashboards,
-not in this repository; read the intended environment back before relying on
-any value below.
+repository publication. The VM's setup lives in
+[`deploy/oracle/`](../deploy/oracle/cloud-init.yaml); secrets and the
+Cloudflare settings live on the hosts, not in this repository. Read the
+intended environment back before relying on any value below.
 
 ## Services
 
 | Layer | Platform | URL |
 |---|---|---|
 | Frontend (Vite/React) | Cloudflare Worker `open-coscientist` | https://open-coscientist.com |
-| API (FastAPI) | Railway service `api` | https://api.open-coscientist.com |
-| MCP server | Railway service `mcp` | private network only, port 8888 |
+| API (FastAPI) | Oracle Cloud VM, Compose service `api` | https://api.open-coscientist.com |
+| MCP server | same VM, Compose service `mcp` | Compose network only, port 8888 |
 
-The frontend uses `wrangler.jsonc`. The API and MCP run in one Railway
-project with exactly one API replica. Production starts with an empty database.
+The frontend uses `wrangler.jsonc`. The API and MCP run with Docker Compose on
+one Oracle Cloud Always Free Arm VM (`VM.Standard.A1.Flex`, 4 OCPU, 24 GB,
+200 GB boot volume, Ubuntu 24.04, region `eu-amsterdam-1`), with exactly one
+API container. [`deploy/oracle/cloud-init.yaml`](../deploy/oracle/cloud-init.yaml)
+is the whole host setup: packages, the Compose file, the deploy timer and the
+host settings below. A Cloudflare Tunnel (`cloudflared` in the same Compose
+project) is the only ingress; the VM publishes no ports and Cloudflare proxies
+`api.open-coscientist.com` to the tunnel.
 
 The worker runs embedded in the API process; there is no separate worker
 service. The single-writer SQLite store bounds worker width
@@ -29,88 +36,87 @@ service. The single-writer SQLite store bounds worker width
 
 ## Images
 
-Both Railway services build from the repository's root Dockerfiles
+The VM builds both images from the repository's root Dockerfiles
 (`Dockerfile.api`, `Dockerfile.mcp`). They install the hash-pinned runtime
 closures in [`requirements/`](../requirements/README.md) before installing
 local source without dependency resolution, and pin the base image by digest.
 Build contexts exclude local secrets, databases, session notes and generated
 artifacts; keep those exclusions when adding an image or context.
 
-- **API.** The entrypoint (`scripts/api-entrypoint.sh`) honors Railway's
-  injected `PORT` (default 8008) and passes `--timeout-graceful-shutdown 20`
+- **API.** The entrypoint (`scripts/api-entrypoint.sh`) honors an injected
+  `PORT` (default 8008) and passes `--timeout-graceful-shutdown 20`
   so open SSE streams cannot hold shutdown until the platform kills the
-  process; keep the Railway draining window at least that long. With the four
+  process; Compose waits 30 seconds (`stop_grace_period`). With the four
   `LITESTREAM_R2_*` credentials set it runs the API under the backup
   supervisor and Litestream (below); without them it serves directly. The image has a `HEALTHCHECK` on `/health`, installs
   `tesseract-ocr` (image and PDF-figure OCR; uploads fail without it, and the
   test suite fakes the dependency), and defaults `COSCIENTIST_DB_PATH` to
-  `/app/data/coscientist.db`, the persistent volume mount. It serves
-  `co_scientist.serving:create_app`, which reads Railway's `X-Real-IP` only
+  `/app/data/coscientist.db`, the persistent bind mount. It serves
+  `co_scientist.serving:create_app`, which reads the visitor header only
   from peers in `COSCIENTIST_TRUSTED_PROXY_CIDRS`; without that variable, the
   socket peer is the host bucket ([trusted visitor addresses](TRUSTED-PROXY.md)).
-- **MCP.** Deliberately ignores `PORT` and pins 8888, binding `--host ::` for
-  Railway's IPv6 private network. Its healthcheck probes `[::1]:8888`, since
-  a 127.0.0.1 probe can miss an IPv6-only socket. It runs as the unprivileged
-  `coscientist` user.
-- Railway's healthcheck gates only the deploy going live; nothing on Railway
-  polls it afterwards ([MONITORING.md](MONITORING.md) covers uptime). A
-  service with a volume cannot run two deployments at once, so an API deploy
-  has a short gap and never overlaps two writers.
+- **MCP.** Deliberately ignores `PORT` and pins 8888 on IPv4 (`0.0.0.0`): an
+  asyncio listener on `::` is IPv6-only, and the Compose network is IPv4. It
+  runs as the unprivileged `coscientist` user.
 
-### Railway source and watch paths
+## Oracle host
 
-Both services use `guy915/open-co-scientist`, branch `main`, build root `/`,
-and their root Dockerfile, with no start-command override. Use the MCP
-service's private DNS hostname in the API's `MCP_SERVER_URL`.
-Set the API healthcheck path to `/health`, restart policy to `ON_FAILURE`
-with 10 retries, and deployment draining to 30 seconds so the entrypoint's
-20-second shutdown grace can finish.
+Secrets live only on the VM, in `/etc/coscientist/api.env`, `mcp.env` and
+`tunnel.env` (`TUNNEL_TOKEN`), mode 600; they never enter this repository.
+Compose sets the routing values itself (`MCP_SERVER_URL=http://mcp:8888/mcp`,
+`COSCIENTIST_DB_PATH`, the trusted proxy settings) and mounts
+`/srv/coscientist/data` at `/app/data`. Reach the VM over SSH with the
+owner's key; nothing else listens publicly.
 
-Before an API deployment or Redeploy, pause public admission with
-`PUT /api/launch-control` (`drain: false`), then send
-`POST /api/deployment/quiesce` with `X-Logs-Token`. Poll the same URL with
-GET until `ready: true` on the same `process_tag`. This process-wide barrier
+**Deploys.** `coscientist-deploy.timer` runs `/usr/local/bin/coscientist-deploy`
+every two minutes. When `origin/main` has moved it resets the checkout, pulls
+`cloudflared`, builds both images while the old containers keep serving, then,
+if the API image changed, drains the running API through the quiesce barrier
+below (from inside the container, at most 15 minutes) and runs
+`docker compose up -d`. `coscientist-deploy --force` rebuilds without a new
+commit. Stop the timer before editing the env files, and drain first when a
+change will recreate the API container.
+
+**Host settings** (all in cloud-init): JSON-file logs capped at 3 × 20 MB per
+container; Docker `live-restore`, so a Docker package update does not restart
+the containers; `vm.swappiness=10` with a 2 GB swap file; journald capped at
+200 MB; unattended security upgrades. `oracle-idle-ballast.service` holds
+6 GB in `/dev/shm`: Oracle reclaims Always Free instances whose CPU, network
+and memory all stay under 20% for seven days, and this keeps memory above that
+line. Size it to about a quarter of the VM's memory if the shape changes.
+
+**Cloudflare.** The `coscientist` tunnel is locally configured
+(`tunnel run --url http://api:8008`). The zone serves TLS 1.2 or newer with
+Full (strict) SSL, a cache rule never caches `api.open-coscientist.com`, and a
+notification policy emails the owner when the tunnel is degraded or down.
+Cloudflare closes a response that sends nothing for 100 seconds; event streams
+send a keepalive comment every 15 seconds.
+
+### Releasing a change to the API
+
+Before an API deployment, the deploy script sends
+`POST /api/deployment/quiesce` with `X-Logs-Token` and polls the same URL with
+GET until `ready: true`. This process-wide barrier
 refuses new research mutations and task claims while accepted requests and tasks finish,
 including provider streams, accounting and checkpoint persistence. A single
 zero-reservation spend snapshot cannot close the race with the next call.
 Event streams close without a terminal run status; readiness waits for their
 HTTP responses to finish, and reconnecting readers resume from persisted events.
-Do not deploy when the barrier retains an unknown provider outcome. The next
-process opens deployment admission automatically; verify its running config
-and health before reopening public admission. Use Redeploy, never Restart.
+The next process opens deployment admission automatically. For a manual
+restart, also pause public admission first with `PUT /api/launch-control`
+(`drain: false`), verify the new process's config and health, then reopen it.
 Readiness fences research work; routine privacy and backup maintenance drain
 separately during shutdown rather than forming part of this barrier.
 
-Watch every Dockerfile input: an omitted path silently skips a deployment
-when that input changes. Enter these paths separately in each service's
-Build settings; keep them aligned with its `COPY` instructions.
-
-| API | MCP |
-| --- | --- |
-| `/Dockerfile.api` | `/Dockerfile.mcp` |
-| `/.dockerignore` | `/.dockerignore` |
-| `/requirements/api.txt` | `/requirements/mcp.txt` |
-| `/requirements/skills.txt` | `/engine/mcp_server/**` |
-| `/litestream.yml` | `/LICENSE` |
-| `/scripts/api-entrypoint.sh` | `/NOTICE` |
-| `/LICENSE` | |
-| `/NOTICE` | |
-| `/engine/pyproject.toml` | |
-| `/engine/README.md` | |
-| `/engine/LICENSE` | |
-| `/engine/NOTICE` | |
-| `/engine/src/**` | |
-| `/vendor/science-skills/**` | |
-
 ### Invariants: do not clean these up
 
-**`RAILWAY_RUN_UID=0` must stay set on the API.** Both images create a
-non-root `coscientist` user, but Railway mounts the volume over `/app/data` at
-runtime as a root-owned filesystem that the image's `chown` cannot reach. An
+**The API container runs as root (`user: "0:0"` in Compose).** Both images
+create a non-root `coscientist` user, but the data directory is a root-owned
+bind mount over `/app/data` that the image's `chown` cannot reach. An
 unprivileged API cannot write SQLite, dies in its lifespan hook before
 binding a port, and every deploy fails its healthcheck regardless of content.
 Making the API genuinely unprivileged needs a root entrypoint that chowns the
-mounted volume and then drops privileges.
+mounted directory and then drops privileges.
 
 **The API runs at exactly one replica.** The store is SQLite in WAL mode with
 `synchronous=NORMAL` (`platform/db/__init__.py`). That pairing never corrupts
@@ -159,7 +165,7 @@ Setting `LITESTREAM_R2_BUCKET`, `LITESTREAM_R2_ENDPOINT`,
 API (optionally `LITESTREAM_R2_PATH`, default `api/coscientist`) turns on
 continuous replication of the SQLite file to Cloudflare R2 (`litestream.yml`).
 On start the entrypoint restores the database from the replica only when the
-volume has none, and fails closed on a network or corrupt-backup error rather
+data directory has none, and fails closed on a network or corrupt-backup error rather
 than starting empty. While Litestream runs, the API disables SQLite's
 automatic and shutdown checkpoints and the config keeps the WAL high-water
 mark (`truncate-page-n: 0`), because Litestream owns checkpointing and a
@@ -173,17 +179,18 @@ A failed check pauses new research ([launch control](LAUNCH-CONTROL.md)),
 reports one error to Sentry when a DSN is set, and retries after one hour. A
 success does not resume admission. The result is written to
 `<database>.backup-status.json` beside the database. If replication stops, the
-supervisor stops the API so that Railway restarts the service.
+supervisor stops the API so that Docker restarts the container.
 
 ## API configuration
 
-Non-secret routing and storage variables on the `api` service:
+Non-secret routing and storage variables for the `api` service. Compose sets
+the first four; `api.env` holds the rest:
 
 ```
-MCP_SERVER_URL=http://<mcp-private-host>:8888/mcp
+MCP_SERVER_URL=http://mcp:8888/mcp
 COSCIENTIST_DB_PATH=/app/data/coscientist.db
-RAILWAY_RUN_UID=0                                  # must stay set
-COSCIENTIST_TRUSTED_PROXY_CIDRS=100.64.0.0/24      # see TRUSTED-PROXY.md
+COSCIENTIST_TRUSTED_PROXY_CIDRS=172.30.0.0/24      # the Compose network
+COSCIENTIST_TRUSTED_PROXY_HEADER=cf-connecting-ip  # see TRUSTED-PROXY.md
 ALLOWED_ORIGINS=https://open-coscientist.com
 COSCIENTIST_RUN_RETENTION_DAYS=0
 ```
@@ -196,7 +203,7 @@ allowance in the store; without all of them Azure stays off
 
 The zero run-retention setting disables scheduled deletion of completed runs;
 document retention remains separate (`COSCIENTIST_DOCUMENT_RETENTION_DAYS`).
-Give each deployment its own volume and R2 prefix so a restore cannot import
+Give each deployment its own data directory and R2 prefix so a restore cannot import
 another deployment's research data. Keep `LITESTREAM_R2_*`, provider, Sentry
 and OTLP settings on the services that use them.
 
@@ -235,7 +242,7 @@ settings, distinct from the public build-time `VITE_SENTRY_DSN`.
   `COSCIENTIST_MCP_ALLOW_UNAUTHENTICATED_LOCAL=1` and a loopback peer. Read
   back its presence on both services without exposing it. MCP
   is server-to-server only and allows no browser origin.
-- **MCP service variables:** `COSCIENTIST_MCP_PORT=8888`, the search keys
+- **MCP service variables** (`mcp.env`): `COSCIENTIST_MCP_PORT=8888`, the search keys
   (`WEB_SEARCH_PROVIDER` with `BRAVE_API_KEY` or `TAVILY_API_KEY`),
   `OPENALEX_API_KEY`, and `ENTREZ_EMAIL`/`ENTREZ_API_KEY`; see
   `engine/mcp_server/.env.example`.
@@ -284,5 +291,5 @@ python -c "from co_scientist.platform.sandbox import sandbox_backend, command_li
 A filesystem backend alone does not enable execution. When either capability
 is missing (including macOS without a lifecycle boundary), command tools and
 runnable skills are withheld and research continues without generated
-programs. Do not assume Railway delegates cgroups, and do not grant the API
+programs. Do not assume the host delegates cgroups, and do not grant the API
 broad host privileges to make the probe pass.

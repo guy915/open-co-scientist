@@ -1,4 +1,4 @@
-# Local MCP binds IPv4; the Railway sibling binds IPv6 for its private network.
+# Local MCP binds IPv4, like the production image.
 # Digest pins keep base images reproducible.
 FROM python:3.12-slim@sha256:646fb0bca3dd3ea1bcc6feb72c17ed16eed6e10cffc732fcc1478bd3e7f02d7b
 

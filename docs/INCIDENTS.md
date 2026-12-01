@@ -25,7 +25,7 @@ Pause new runs, continuations and chat replies first when an incident threatens 
 ## API crash loop or failed deploy
 
 - **Signal:** UptimeRobot API-up failures, Sentry new/regressed error, `/health` non-200 and deployment/startup logs.
-- **First action:** Stop repeated deploys; inspect the first failure and select the last known compatible release. Check API volume mount `/app/data`, `RAILWAY_RUN_UID=0`, one replica, required credential presence, and port/health configuration. Pause admission when the API is reachable.
+- **First action:** Stop repeated deploys; inspect the first failure and select the last known compatible release. Check the API's `/app/data` bind mount, that it runs as root, one API container, required credential presence, and port/health configuration. Pause admission when the API is reachable.
 - **Rollback and recovery:** Owner rolls back to the compatible image/config and verifies public `/health`, startup recovery and a local offline smoke before resuming. Code rollback does not undo schema/state; use an isolated backup restore if necessary. Do not restart multiple writers or copy the old production DB to the fresh launch project.
 - **Who:** Owner.
 
