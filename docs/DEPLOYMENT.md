@@ -85,6 +85,14 @@ the containers; `vm.swappiness=10` with a 2 GB swap file; journald capped at
 and memory all stay under 20% for seven days, and this keeps memory above that
 line. Size it to about a quarter of the VM's memory if the shape changes.
 
+**Generated programs.** The API container has
+`security_opt: writable-cgroups=true` (Docker 28+) and
+`COSCIENTIST_CGROUP_ROOT=/sys/fs/cgroup/sandbox`. With the default private
+cgroup namespace this makes only the container's own cgroup writable; the
+entrypoint moves the API into a leaf (`/app`) and creates the sandbox subtree
+with cpu, memory and pids enabled. It grants no capabilities and is not
+`privileged`. `docker exec` (healthcheck, drain) lands in the leaf.
+
 **Cloudflare.** The `coscientist` tunnel is locally configured
 (`tunnel run --url http://api:8008`). The zone serves TLS 1.2 or newer with
 Full (strict) SSL, a cache rule never caches `api.open-coscientist.com`, and a
@@ -275,11 +283,11 @@ delivery admission exist. There is no SMTP sender or transport configuration.
 Generated draft programs have no network access; source retrieval uses the
 guarded MCP boundary. Linux confines each command with Landlock (explicit
 workspace and immutable runtime read roots), seccomp, and its own cgroup v2
-with a 512 MiB memory, 64-process and one-CPU ceiling. Descendants join the
+with a 512 MiB memory (no swap), 64-process and one-CPU ceiling. Descendants join the
 cgroup before untrusted code starts and are killed on completion, timeout,
 cancellation or workspace close. Set `COSCIENTIST_CGROUP_ROOT` only to a
 writable, operator-delegated cgroup v2 subtree providing `cgroup.kill`,
-`memory.max`, `pids.max` and `cpu.max`. Landlock ABI 3 is required, available
+`memory.max`, `memory.swap.max`, `pids.max` and `cpu.max`. Landlock ABI 3 is required, available
 in upstream Linux 6.2+; the LSM must be enabled.
 
 Verify both capabilities:

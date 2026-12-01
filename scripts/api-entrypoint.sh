@@ -1,6 +1,24 @@
 #!/bin/sh
 set -eu
 
+# Generated programs need a delegated cgroup v2 subtree. When the host mounts this
+# container's own cgroup writable (Docker `writable-cgroups=true`, private cgroupns),
+# move this process to a leaf, enable cpu/memory/pids below the container root and
+# create COSCIENTIST_CGROUP_ROOT. Otherwise leave it absent: command tools stay withheld.
+delegate_cgroup() {
+    cg=/sys/fs/cgroup
+    root="${COSCIENTIST_CGROUP_ROOT:-}"
+    case "$root" in "$cg"/*/*|"$cg"/) return 0 ;; "$cg"/*) ;; *) return 0 ;; esac
+    [ -d "$root" ] && return 0
+    [ -w "$cg/cgroup.subtree_control" ] || return 1
+    mkdir -p "$cg/app" &&
+        echo $$ > "$cg/app/cgroup.procs" &&
+        echo "+cpu +memory +pids" > "$cg/cgroup.subtree_control" &&
+        mkdir "$root" &&
+        echo "+cpu +memory +pids" > "$root/cgroup.subtree_control"
+}
+delegate_cgroup || echo "api-entrypoint: no writable cgroup to delegate; generated programs stay withheld" >&2
+
 if [ "${1:-}" = "--serve" ]; then
     exec python -m uvicorn co_scientist.serving:create_app --factory --no-proxy-headers --host 0.0.0.0 \
         --port "${PORT:-8008}" --timeout-graceful-shutdown 20 --timeout-keep-alive 15

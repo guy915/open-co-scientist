@@ -24,7 +24,11 @@ write_files:
             COSCIENTIST_TRUSTED_PROXY_CIDRS: 172.30.0.0/24
             COSCIENTIST_TRUSTED_PROXY_HEADER: cf-connecting-ip
             MALLOC_ARENA_MAX: "2"
+            COSCIENTIST_CGROUP_ROOT: /sys/fs/cgroup/sandbox
           user: "0:0"
+          # Its own cgroup only (private cgroupns): the entrypoint delegates a
+          # subtree that caps each generated program. Not privileged.
+          security_opt: ["writable-cgroups=true"]
           volumes: ["/srv/coscientist/data:/app/data"]
           depends_on: { mcp: { condition: service_healthy } }
           restart: unless-stopped
