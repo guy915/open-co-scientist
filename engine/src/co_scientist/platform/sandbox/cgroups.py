@@ -40,11 +40,20 @@ def create() -> CommandCgroup | None:
     path = root / f"command-{uuid.uuid4().hex}"
     try:
         path.mkdir()
-        required = ("cgroup.procs", "cgroup.kill", "memory.max", "pids.max", "cpu.max")
+        required = (
+            "cgroup.procs",
+            "cgroup.kill",
+            "memory.max",
+            "memory.swap.max",
+            "pids.max",
+            "cpu.max",
+        )
         if any(not (path / name).is_file() for name in required):
             path.rmdir()
             return None
         (path / "memory.max").write_text("536870912", encoding="ascii")
+        # Without this the RAM ceiling spills into host swap instead of OOM-killing.
+        (path / "memory.swap.max").write_text("0", encoding="ascii")
         (path / "pids.max").write_text("64", encoding="ascii")
         (path / "cpu.max").write_text("100000 100000", encoding="ascii")
         (path / "cgroup.kill").write_text("1", encoding="ascii")

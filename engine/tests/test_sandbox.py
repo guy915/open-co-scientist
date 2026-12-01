@@ -427,6 +427,66 @@ def test_cross_process_read_syscalls_are_denied() -> None:
     assert program[-1] == (0x06, 0, 0, 0x7FFF0000)
 
 
+def _fake_cgroup_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: tuple[str, ...]
+) -> Path:
+    from co_scientist.platform.sandbox import cgroups
+
+    root = tmp_path / "sandbox"
+    root.mkdir()
+    (root / "cgroup.controllers").write_text("cpu memory pids\n")
+    monkeypatch.setenv(cgroups.CGROUP_ROOT_ENV, str(root))
+    real_mkdir = Path.mkdir
+
+    def mkdir_with_interface_files(self: Path, *args: object, **kwargs: object) -> None:
+        real_mkdir(self, *args, **kwargs)  # type: ignore[arg-type]
+        for name in files:
+            (self / name).write_text("max\n")
+
+    monkeypatch.setattr(Path, "mkdir", mkdir_with_interface_files)
+    monkeypatch.setattr(Path, "rmdir", lambda self: __import__("shutil").rmtree(self))
+    return root
+
+
+_CGROUP_FILES = (
+    "cgroup.procs",
+    "cgroup.kill",
+    "memory.max",
+    "memory.swap.max",
+    "pids.max",
+    "cpu.max",
+)
+
+
+def test_command_cgroup_caps_memory_without_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from co_scientist.platform.sandbox import cgroups
+
+    _fake_cgroup_root(tmp_path, monkeypatch, _CGROUP_FILES)
+
+    group = cgroups.create()
+
+    assert group is not None
+    assert (group.path / "memory.max").read_text() == "536870912"
+    assert (group.path / "memory.swap.max").read_text() == "0"
+    assert (group.path / "pids.max").read_text() == "64"
+    assert (group.path / "cpu.max").read_text() == "100000 100000"
+
+
+def test_command_cgroup_without_swap_control_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from co_scientist.platform.sandbox import cgroups
+
+    root = _fake_cgroup_root(
+        tmp_path, monkeypatch, tuple(n for n in _CGROUP_FILES if n != "memory.swap.max")
+    )
+
+    assert cgroups.create() is None
+    assert [p.name for p in root.iterdir()] == ["cgroup.controllers"]
+
+
 @pytest.mark.asyncio
 async def test_an_exited_parent_still_kills_its_cgroup_descendants(tmp_path: Path) -> None:
     from co_scientist.platform.sandbox.cgroups import CommandCgroup
