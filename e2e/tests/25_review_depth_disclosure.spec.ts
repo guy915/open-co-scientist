@@ -43,48 +43,31 @@ for (const theme of ['light', 'dark']) {
       await row.click();
       const detail = page.getByRole('region', {name: 'Hypothesis detail'});
       await expect(detail).toBeVisible();
-      const disclosure = detail
-        .locator('summary')
-        .filter({hasText: 'Screened, not deep-verified'});
-      await expect(disclosure).toBeVisible();
       const selectedURL = page.url();
       await page.reload();
-      await expect(disclosure).toBeVisible();
+      await expect(detail).toBeVisible();
       expect(page.url()).toBe(selectedURL);
-      await page.evaluate(() => {
-        (document.activeElement as HTMLElement | null)?.blur();
-        document.body.focus();
-      });
-      for (
-        let tabs = 0;
-        tabs < 60 &&
-        !(await disclosure.evaluate(el => el === document.activeElement));
-        tabs++
-      ) {
-        await page.keyboard.press('Tab');
-      }
-      await expect(disclosure).toBeFocused();
-      await page.keyboard.press('Enter');
-      const explanation = detail.getByText(
-        'This idea passed the safety screen and a screening review. It was not selected for finalist review or deep verification.',
-        {exact: true},
-      );
-      await expect(explanation).toBeVisible();
-      await expect(async () => {
-        const textBounds = (await explanation.boundingBox())!;
-        const disclosureBounds = (await disclosure
-          .locator('..')
-          .boundingBox())!;
-        expect(textBounds.y + textBounds.height).toBeLessThanOrEqual(
-          disclosureBounds.y + disclosureBounds.height - 4,
-        );
-      }).toPass({timeout: 3000});
+      // The list chip carries the depth; the detail pane has no disclosure.
+      await expect(detail.locator('details')).toHaveCount(0);
       await captureViewport(page, {
         ...viewport,
         name: `depth-detail-${width}-${theme}.png`,
       });
-      await page.keyboard.press('Enter');
-      await expect(disclosure.locator('..')).not.toHaveAttribute('open', '');
+      // A wheel over the report scrolls its own frame, never the page, even
+      // when something outside the shell makes the document taller.
+      await page.evaluate(() => {
+        const spacer = document.createElement('div');
+        spacer.style.height = '3000px';
+        document.body.append(spacer);
+      });
+      const detailBounds = (await detail.boundingBox())!;
+      await page.mouse.move(
+        detailBounds.x + detailBounds.width / 2,
+        detailBounds.y + 40,
+      );
+      await page.mouse.wheel(0, 5000);
+      await page.mouse.wheel(0, 5000);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth > window.innerWidth,
