@@ -27,6 +27,14 @@ def _offline_router() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_mcp_wake_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unreachable fake servers must fail at once, not wait out wake retries."""
+    from co_scientist.platform.retrieval import mcp_client
+
+    monkeypatch.setattr(mcp_client, "INITIALIZE_RETRY_DELAYS_SECONDS", ())
+
+
+@pytest.fixture(autouse=True)
 def _free_catalog(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     from co_scientist.platform.llm.admission import free_policy as free_catalog
     from co_scientist.platform.llm.profile import MODEL_PRICING
