@@ -1,0 +1,142 @@
+#cloud-config
+# Production API + MCP host: one Oracle Cloud Always Free Arm VM
+# (VM.Standard.A1.Flex, 4 OCPU / 24 GB, 200 GB boot volume, Ubuntu 24.04).
+# Paste as cloud-init user data at instance creation; docs/DEPLOYMENT.md has
+# the secret files to add afterwards and the operating procedures.
+package_update: true
+packages: [docker.io, docker-compose-v2, docker-buildx, git, unattended-upgrades]
+write_files:
+  - path: /srv/coscientist/compose.yml
+    content: |
+      # Production stack on one Oracle Always Free Arm VM. Images are built on the VM from main.
+      # Cloudflare Tunnel is the only ingress; no ports are published.
+      x-logging: &logging
+        driver: json-file
+        options: { max-size: "20m", max-file: "3" }
+      services:
+        api:
+          build: { context: /srv/coscientist/repo, dockerfile: Dockerfile.api }
+          image: coscientist-api:local
+          env_file: /etc/coscientist/api.env
+          environment:
+            MCP_SERVER_URL: http://mcp:8888/mcp
+            COSCIENTIST_DB_PATH: /app/data/coscientist.db
+            COSCIENTIST_TRUSTED_PROXY_CIDRS: 172.30.0.0/24
+            COSCIENTIST_TRUSTED_PROXY_HEADER: cf-connecting-ip
+            MALLOC_ARENA_MAX: "2"
+          user: "0:0"
+          volumes: ["/srv/coscientist/data:/app/data"]
+          depends_on: { mcp: { condition: service_healthy } }
+          restart: unless-stopped
+          stop_grace_period: 30s
+          logging: *logging
+          networks: [internal]
+        mcp:
+          build: { context: /srv/coscientist/repo, dockerfile: Dockerfile.mcp }
+          image: coscientist-mcp:local
+          env_file: /etc/coscientist/mcp.env
+          environment: { MALLOC_ARENA_MAX: "2" }
+          restart: unless-stopped
+          logging: *logging
+          networks: [internal]
+        tunnel:
+          image: cloudflare/cloudflared:latest
+          command: tunnel --no-autoupdate run --url http://api:8008
+          env_file: /etc/coscientist/tunnel.env
+          depends_on: [api]
+          restart: unless-stopped
+          logging: *logging
+          networks: [internal]
+      networks:
+        internal:
+          ipam: { config: [{ subnet: 172.30.0.0/24 }] }
+  - path: /usr/local/bin/coscientist-deploy
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      # Rebuild and restart when origin/main moves. Runs from a systemd timer.
+      # Builds while the old containers keep serving, then drains research work
+      # (docs/DEPLOYMENT.md quiesce barrier) before it replaces a running API.
+      set -eu
+      cd /srv/coscientist/repo
+      git fetch -q origin main
+      [ -f /etc/coscientist/api.env ] || exit 0
+      target=$(git rev-parse origin/main)
+      if [ "$target" = "$(cat /srv/coscientist/.deployed 2>/dev/null || true)" ] && [ "${1:-}" != "--force" ]; then
+        exit 0
+      fi
+      git reset -q --hard "$target"
+      cd /srv/coscientist
+      docker compose pull -q tunnel
+      docker compose build -q
+      cid=$(docker compose ps -q api 2>/dev/null || true)
+      if [ -n "$cid" ] && [ "$(docker inspect -f '{{.Image}}' "$cid")" != "$(docker image inspect -f '{{.Id}}' coscientist-api:local)" ]; then
+        docker compose exec -T api python - <<'PY' || echo "coscientist-deploy: quiesce did not finish; deploying anyway" >&2
+      import json, os, time, urllib.request
+      url = "http://127.0.0.1:8008/api/deployment/quiesce"
+      headers = {"X-Logs-Token": os.environ["LOGS_ADMIN_TOKEN"]}
+      method, deadline = "POST", time.monotonic() + 900
+      while True:
+          request = urllib.request.Request(url, method=method, headers=headers)
+          with urllib.request.urlopen(request, timeout=30) as response:
+              if json.load(response).get("ready"):
+                  break
+          if time.monotonic() > deadline:
+              raise SystemExit("not ready after 15 minutes")
+          method = "GET"
+          time.sleep(5)
+      PY
+      fi
+      docker compose up -d --remove-orphans
+      echo "$target" > /srv/coscientist/.deployed
+      docker image prune -f >/dev/null
+      docker builder prune -f --filter until=168h >/dev/null
+  - path: /etc/systemd/system/coscientist-deploy.service
+    content: |
+      [Unit]
+      Description=Deploy Open Co-Scientist from main
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/coscientist-deploy
+  - path: /etc/systemd/system/coscientist-deploy.timer
+    content: |
+      [Unit]
+      Description=Check main for new commits
+      [Timer]
+      OnBootSec=2min
+      OnUnitActiveSec=2min
+      [Install]
+      WantedBy=timers.target
+  - path: /etc/systemd/system/oracle-idle-ballast.service
+    content: |
+      [Unit]
+      Description=Hold 6 GB in /dev/shm so memory use stays above Oracle's 20% idle-reclaim line
+      After=local-fs.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/sh -c 'head -c 6000M /dev/zero > /dev/shm/oracle-idle-ballast'
+      ExecStop=/bin/rm -f /dev/shm/oracle-idle-ballast
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/docker/daemon.json
+    content: |
+      {
+        "live-restore": true
+      }
+  - path: /etc/sysctl.d/60-coscientist.conf
+    content: |
+      vm.swappiness=10
+  - path: /etc/systemd/journald.conf.d/coscientist.conf
+    content: |
+      [Journal]
+      SystemMaxUse=200M
+runcmd:
+  - mkdir -p /srv/coscientist/data /etc/coscientist && chmod 700 /etc/coscientist
+  - git clone -q https://github.com/guy915/Open-Co-Scientist.git /srv/coscientist/repo
+  - fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  - sysctl --system
+  - systemctl restart systemd-journald
+  - systemctl enable --now docker
+  - systemctl daemon-reload
+  - systemctl enable --now oracle-idle-ballast.service coscientist-deploy.timer

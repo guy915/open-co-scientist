@@ -19,14 +19,12 @@ def docker(
     return (result.stdout or "").strip()
 
 
-def wait_ready(
-    name: str, path: str, port: int, timeout: float, host: str = "127.0.0.1"
-) -> None:
+def wait_ready(name: str, path: str, port: int, timeout: float) -> None:
     deadline = time.monotonic() + timeout
     code = (
         "import json, urllib.request; "
         "opener = urllib.request.build_opener(urllib.request.ProxyHandler({})); "
-        f"response = opener.open('http://{host}:{port}{path}', timeout=2); "
+        f"response = opener.open('http://127.0.0.1:{port}{path}', timeout=2); "
         "assert response.status == 200; "
         "payload = json.load(response); "
         "assert payload['status'] in ('healthy', 'degraded', 'running')"
@@ -100,7 +98,7 @@ def smoke(api_image: str, mcp_image: str) -> None:
                     "COSCIENTIST_TRUSTED_PROXY_CIDRS=127.0.0.1/32",
                 ]
                 if index == 0:
-                    # volume-nocopy preserves the root-owned empty mount Railway supplies.
+                    # volume-nocopy preserves a root-owned empty mount, like the production bind mount.
                     args += [
                         "--user",
                         "0",
@@ -119,7 +117,7 @@ def smoke(api_image: str, mcp_image: str) -> None:
                     mcp_image,
                 ]
                 launch_container(name, args)
-                wait_ready(name, "/", 8888, 60, "[::1]")
+                wait_ready(name, "/", 8888, 60)
     finally:
         for name in names:
             docker("rm", "-f", name, check=False)

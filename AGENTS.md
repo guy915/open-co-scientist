@@ -124,18 +124,20 @@ Read the rationale in [OPERATIONS](docs/OPERATIONS.md) or
 
 ### Production hosting
 
-Keep in step with [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Hosting settings
-live in the dashboards, not in this repository.
+Keep in step with [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The VM setup is
+`deploy/oracle/cloud-init.yaml`; secrets and Cloudflare settings live on the
+hosts, not in this repository.
 
 - Frontend and DNS on Cloudflare ([DEPLOYMENT](docs/DEPLOYMENT.md#frontend)): Worker
   `open-coscientist` (`wrangler.jsonc`) serves `app/frontend/dist` through
   `app/frontend/worker.mjs` at https://open-coscientist.com; headers and CSP
   are in `app/frontend/public/_headers`.
-- API and MCP in one Railway project, built from `Dockerfile.api` and
-  `Dockerfile.mcp` on `main`, no start-command override. The API is
-  https://api.open-coscientist.com; MCP is private-network only, port 8888.
-  Merging to `main` triggers the Cloudflare build and every Railway service
-  whose watched paths (dashboard settings) changed.
+- API and MCP run with Docker Compose on one Oracle Cloud Always Free Arm VM,
+  built on the VM from `Dockerfile.api` and `Dockerfile.mcp` on `main`. The API
+  is https://api.open-coscientist.com through a Cloudflare Tunnel; MCP is on
+  the Compose network only, port 8888. Merging to `main` triggers the
+  Cloudflare build, and the VM's deploy timer rebuilds within two minutes,
+  draining the API before it replaces it.
 - With `LITESTREAM_R2_BUCKET`, `_ENDPOINT`, `_ACCESS_KEY_ID` and
   `_SECRET_ACCESS_KEY` set, the API entrypoint replicates SQLite to R2 and
   restores it when the volume has no database and a replica exists; otherwise
@@ -146,8 +148,8 @@ Three facts are load-bearing:
 - **The API runs at exactly one replica.** SQLite in WAL mode with
   `synchronous=NORMAL` is sound only with one writer; growing past one replica
   is a store migration, not a setting.
-- **`RAILWAY_RUN_UID=0` stays set on the API.** Railway mounts a root-owned
-  volume over `/app/data`; an unprivileged process cannot write the database,
+- **The API container runs as root (`user: "0:0"`).** `/app/data` is a
+  root-owned bind mount; an unprivileged process cannot write the database,
   dies in its lifespan hook, and every deploy fails its healthcheck.
 - **Caches stay off the volume.** `/app/data` holds only the SQLite store, its
   WAL and the backup supervisor's files (`Dockerfile.api`,
@@ -158,11 +160,11 @@ Three facts are load-bearing:
 
 - `main` is protected; change it only through a pull request. Only the
   deployment owner changes production: https://api.open-coscientist.com, the
-  Railway production environment, the Cloudflare Worker and DNS, the R2 bucket.
-- `railway status`, `railway logs` and read-only local SQLite queries are
-  routine. Ask and wait for a yes before `railway up`, `deploy`, `redeploy`,
-  `restart`, `run`, `down`, variable writes, deletions, or any Cloudflare deploy
-  or DNS, Worker or R2 change, including through Railway or Cloudflare tools.
+  Oracle VM, the Cloudflare Worker, tunnel and DNS, the R2 bucket.
+- `docker compose ps`, `docker compose logs` on the VM and read-only local
+  SQLite queries are routine. Ask and wait for a yes before a deploy, restart,
+  `docker compose up`/`down`, env-file or Compose edits, instance changes,
+  deletions, or any Cloudflare deploy or DNS, Worker, tunnel or R2 change.
   A restart drops live SSE streams. Ambiguous coordinator leases pause for
   owner-confirmed replay; provably free work retries within its existing budget.
 - Keep out of commits and shared output: `.env`, `.env.local`, `app/.env`,

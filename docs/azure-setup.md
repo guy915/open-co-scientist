@@ -164,13 +164,13 @@ Azure-wide spending limit, which this offer does not support. Anything holding a
 working credential, or the subscription owner using the portal or playground,
 spends outside the ledger. Narrow those paths on the Azure side:
 
-1. Keep the key only on the Railway `api` service. Delete Azure secrets from
+1. Keep the key only in the API's env file on the VM. Delete Azure secrets from
    GitHub, local `.env` files and password managers you do not need, then
    regenerate both keys and set the new key 1 on the API. Regenerate key 2 again
    so no copy of it works.
 2. Restrict the resource's network access to the API's egress addresses
-   (Railway static outbound IPs, Pro plan). This blocks the playground and any
-   leaked key from elsewhere. It needs a redeploy after enabling static IPs.
+   (the Oracle VM's public IP). This blocks the playground and any leaked key
+   from elsewhere. Reserve the IP first, or a stop and start changes it.
 3. Lower each deployment's TPM to what Express needs. Quota limits the rate of
    any bypass, not its total.
 4. Optionally disable key authentication (`disableLocalAuth`) and remove your

@@ -74,7 +74,7 @@ def _drain_tick_frames(
 
 _TICK_SECONDS = 0.5
 _DRAFT_IDLE_SECONDS = 30
-# Railway closes HTTP responses that send nothing for 5 minutes, and one model
+# Cloudflare closes HTTP responses that send nothing for 100 seconds, and one model
 # call can outlast that; an SSE comment keeps the stream open and clients
 # ignore it.
 _KEEPALIVE_TICKS = 30

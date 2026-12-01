@@ -79,13 +79,14 @@ export function PrivacyContent() {
         <h2>Hosting, diagnostics and international transfers</h2>
         <p>
           Cloudflare serves the website and, when configured, stores private R2
-          database backups. Railway hosts our API, database and literature
-          server. Hosting providers receive connection metadata such as IP
-          addresses. Sentry receives technical error reports when enabled; the
-          configured tracing service receives request, task and model timing and
-          usage metadata. The current tracing destination reported by the owner
-          is Honeycomb EU. Diagnostics must exclude research text, document
-          text, email addresses and provider keys.
+          database backups. Oracle Cloud Infrastructure hosts our API, database
+          and literature server in its Amsterdam region. Hosting providers
+          receive connection metadata such as IP addresses. Sentry receives
+          technical error reports when enabled; the configured tracing service
+          receives request, task and model timing and usage metadata. The
+          current tracing destination reported by the owner is Honeycomb EU.
+          Diagnostics must exclude research text, document text, email addresses
+          and provider keys.
         </p>
         <p>
           Cloudflare Web Analytics counts page views. Its script sets no cookies
@@ -167,12 +168,8 @@ export function PrivacyContent() {
           <ExternalLink href="https://docs.honeycomb.io/get-started/manage-costs/how-honeycomb-calculates-usage/">
             60 days from ingestion
           </ExternalLink>
-          .{' '}
-          <ExternalLink href="https://docs.railway.com/observability/logs">
-            Railway’s application log history
-          </ExternalLink>{' '}
-          is seven days on Hobby or 30 days on Pro; upgrading can make older
-          history visible again. When enabled,{' '}
+          . Application logs on our server rotate once they reach 60 MB per
+          service, so how long they last depends on traffic. When enabled,{' '}
           <ExternalLink href="https://developers.cloudflare.com/workers/observability/logs/workers-logs/">
             Cloudflare Workers Logs
           </ExternalLink>{' '}

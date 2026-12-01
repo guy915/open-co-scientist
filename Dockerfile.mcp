@@ -1,5 +1,4 @@
 # syntax=docker/dockerfile:1
-# Railway uses IPv6 private networking; the engine-local image binds IPv4.
 # Digest pins keep base images reproducible.
 FROM python:3.12-slim@sha256:646fb0bca3dd3ea1bcc6feb72c17ed16eed6e10cffc732fcc1478bd3e7f02d7b
 
@@ -26,9 +25,10 @@ USER coscientist
 
 EXPOSE 8888
 
-# Private MCP stays on 8888 despite Railway PORT; both ends must agree.
-# Probe IPv6 loopback because an IPv6 listener is not always dual-stack.
+# Private MCP stays on 8888 whatever PORT says; both ends must agree.
+# Bind IPv4: an asyncio listener on :: is IPv6-only, and the production
+# Compose network (deploy/oracle) is IPv4.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import httpx; httpx.get('http://[::1]:8888', timeout=5.0, trust_env=False).raise_for_status()" || exit 1
+    CMD python -c "import httpx; httpx.get('http://127.0.0.1:8888', timeout=5.0, trust_env=False).raise_for_status()" || exit 1
 
-CMD ["sh", "-c", "uvicorn mcp_server.server:app --host :: --port 8888"]
+CMD ["sh", "-c", "uvicorn mcp_server.server:app --host 0.0.0.0 --port 8888"]

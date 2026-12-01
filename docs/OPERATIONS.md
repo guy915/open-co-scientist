@@ -166,7 +166,7 @@ The API schedules `sweep_all` hourly after startup, off the port-binding path,
 with short per-run transactions. It also prunes seven-day admission history
 in bounded batches. The module remains available
 for operator maintenance (`python -m co_scientist.domains.access.retention`).
-A separate Railway cron cannot reach the API volume. Never hold a writer over
+A separate cron container cannot safely open the API's database. Never hold a writer over
 network I/O, VACUUM or truncate the WAL from the serving process.
 
 Staged document expiry does not remove text already copied into chats/runs;
@@ -586,7 +586,7 @@ completed and no unexpected request error occurred.
    locked/timeout messages from scoped service diagnostics. Check process RSS/CPU,
    descriptor usage and queue age in service diagnostics. Expected 429s are load shedding.
    The local SQL wait/loop-lag adapter is not a production monitoring endpoint.
-2. Keep one API replica and `RAILWAY_RUN_UID=0`. Keep `WORKER_POOL_SIZE=1`, the
+2. Keep one API container running as root. Keep `WORKER_POOL_SIZE=1`, the
    tested width. Do not add Uvicorn workers, replicas, serving VACUUM/checkpoints,
    or database writes on polling ticks to relieve traffic.
 3. On read latency/resource pressure, reduce `SSE_MAX_CONNECTIONS` to 128 or 64.
@@ -619,25 +619,25 @@ copy already received by an outside service.
 
 | Personal or user-supplied data | Storage | Retention | Outside recipients |
 | --- | --- | --- | --- |
-| Ownership ID, run/chat/document IDs, links and timestamps | Browser storage; SQLite owner columns | Browser until cleared; records with their work | Railway API; optional R2 database backups |
+| Ownership ID, run/chat/document IDs, links and timestamps | Browser storage; SQLite owner columns | Browser until cleared; records with their work | Oracle VM; optional R2 database backups |
 | Goals, generated titles/restatements, challenges, constraints, preferences, tier, configuration and sources | SQLite `runs`, interviews, tasks/checkpoints | Hosted `COSCIENTIST_RUN_RETENTION_DAYS=0` keeps runs until deletion; terminal default otherwise 90 days; drafts 7 days | Selected model provider; derived queries to research APIs |
-| User and assistant chats, suggested answers, steering, Q&A, reasoning | SQLite `interviews`, `interview_turns`, `messages`, run events, task payloads/checkpoints | Standalone chats until deleted; run-bound copies with their run | Selected model provider, Railway, R2 |
-| Uploaded title/filename, MIME type, size, hash, extraction metadata and extracted text | SQLite `staged_documents`; text copied into evidence/tasks/science outputs | Staged documents 30 days; copied text with its run/chat until deletion | Railway extraction; model providers; derived query words to research APIs |
-| Original uploaded file bytes and extraction intermediates | Request memory and temporary parser/OCR files | Processing lifetime; original uploads are not retained | Railway; local parsers/OCR, not an external conversion service |
-| Hypotheses, reviews, comparisons, citations, retrieval queries/results, full text, claims, plans, reports, errors | SQLite science tables, tasks, events and checkpoints | Run lifetime; may echo supplied text | Selected model provider, Railway, R2 |
+| User and assistant chats, suggested answers, steering, Q&A, reasoning | SQLite `interviews`, `interview_turns`, `messages`, run events, task payloads/checkpoints | Standalone chats until deleted; run-bound copies with their run | Selected model provider, Oracle VM, R2 |
+| Uploaded title/filename, MIME type, size, hash, extraction metadata and extracted text | SQLite `staged_documents`; text copied into evidence/tasks/science outputs | Staged documents 30 days; copied text with its run/chat until deletion | Extraction on the Oracle VM; model providers; derived query words to research APIs |
+| Original uploaded file bytes and extraction intermediates | Request memory and temporary parser/OCR files | Processing lifetime; original uploads are not retained | Oracle VM; local parsers/OCR, not an external conversion service |
+| Hypotheses, reviews, comparisons, citations, retrieval queries/results, full text, claims, plans, reports, errors | SQLite science tables, tasks, events and checkpoints | Run lifetime; may echo supplied text | Selected model provider, Oracle VM, R2 |
 | Prompt-cache text, run/role cache identifier and request partition | Request memory; up to 512 evidence baselines of at most 16,000 characters each in process RAM; Azure partition tracker limited to 4,096 run/role keys; external provider cache | Anthropic requests five-minute ephemeral caching; other provider retention follows its policy. Evidence baselines clear after committed run/data deletion or LRU eviction/restart. Up to 512 hashed erased-run markers block late memoization; filling that bound purges all baselines and disables memoization until restart. Local tracker entries last until eviction/restart; rolling 60-second call cleanup is not key expiry | Anthropic and Azure; Azure receives the run ID/role/optional partition in its cache key |
-| BYOK worker/supervisor credentials, provider/model/custom-model choices | Browser local storage for keys and choices; encrypted SQLite `run_credentials`; request and brief validation memory | Browser keys and choices until removed or site data cleared; stored credentials until run or browser-identity deletion | Railway API; selected provider for catalog/probe/completion; R2 holds encrypted rows |
+| BYOK worker/supervisor credentials, provider/model/custom-model choices | Browser local storage for keys and choices; encrypted SQLite `run_credentials`; request and brief validation memory | Browser keys and choices until removed or site data cleared; stored credentials until run or browser-identity deletion | Oracle VM API; selected provider for catalog/probe/completion; R2 holds encrypted rows |
 | Appearance, models, session view and pending creation/reload recovery | Browser local/session storage, listed below | Local until cleared; session until completion/removal/tab closes | Preferences used in requested API calls; no advertising recipient |
 | Optional email in legacy data/configuration | SQLite legacy run configuration/tasks | With the run | Public completion email is disabled; legacy `notification.email` tasks complete without delivery |
-| Feedback category/message, URL, run ID, supplied diagnostic export | SQLite `feedback` | 30 days, newest 200 entries and 10 MiB cap, enforced on submission | Railway/R2; maintainer, no external feedback-mail service |
-| Browser/server diagnostic logs, route/interaction context, trace references | SQLite `app_logs`, bounded browser memory, stdout | Default capture cap 20,000 rows; browser 2,000; no fixed time expiry; owned logs erased on deletion | Railway stdout; a user-selected feedback export; R2 |
-| Connecting-peer hashes, client/day/minute usage, reservations and idempotency receipts | SQLite admission ledgers and in-memory limits | Seven-day expiry, hourly bounded cleanup; live run host mapping with its run | Railway receives connection IP; R2 contains database counters |
-| Numeric operator-funded charges, token bounds/usage, model/role/rates and random receipt IDs; the operator's Azure allowance versions (amounts, expiry, verified rates, note) | SQLite `llm_spend` and append-only `llm_azure_allowance`; current ownership link through `provider_token_reservations` | Funding ledger has no automatic expiry; admission link expires after seven days; spent money is not refunded | Railway/R2; no goal/document/email/key/owner-ID columns |
+| Feedback category/message, URL, run ID, supplied diagnostic export | SQLite `feedback` | 30 days, newest 200 entries and 10 MiB cap, enforced on submission | Oracle VM/R2; maintainer, no external feedback-mail service |
+| Browser/server diagnostic logs, route/interaction context, trace references | SQLite `app_logs`, bounded browser memory, stdout | Default capture cap 20,000 rows; browser 2,000; no fixed time expiry; owned logs erased on deletion | Container logs on the Oracle VM; a user-selected feedback export; R2 |
+| Connecting-peer hashes, client/day/minute usage, reservations and idempotency receipts | SQLite admission ledgers and in-memory limits | Seven-day expiry, hourly bounded cleanup; live run host mapping with its run | Cloudflare and the Oracle VM receive connection IP; R2 contains database counters |
+| Numeric operator-funded charges, token bounds/usage, model/role/rates and random receipt IDs; the operator's Azure allowance versions (amounts, expiry, verified rates, note) | SQLite `llm_spend` and append-only `llm_azure_allowance`; current ownership link through `provider_token_reservations` | Funding ledger has no automatic expiry; admission link expires after seven days; spent money is not refunded | Oracle VM/R2; no goal/document/email/key/owner-ID columns |
 | Technical exception class/position, method and build metadata | Sentry SDK event projections | Business trial events: 90 days; new Developer events: 30 days after downgrade. Existing events keep their ingestion-time retention | Sentry; fresh projections remove arbitrary error messages, user/email, URLs, breadcrumbs, attachments, goals, documents and keys |
 | Timing/outcome, trace/run/task IDs, numeric usage/budget/attempt metadata | Projected OTLP spans | Honeycomb events: 60 days from ingestion; verify in the dashboard | Configured tracing processor (Honeycomb EU); no prompt/document/email/key text or raw exception events |
-| Website/API request IP and browser headers | Infrastructure access logs | Application logs: Railway Hobby 7/Pro 30 days; Workers Logs Free 3/Paid 7 days when enabled; other infrastructure records follow provider policy | Cloudflare and Railway |
+| Website/API request IP and browser headers | Infrastructure access logs | Application logs: container logs rotate at 3 × 20 MB per service on the VM; Workers Logs Free 3/Paid 7 days when enabled; other infrastructure records follow provider policy | Cloudflare and Oracle |
 | Entire SQLite database/WAL, including research, feedback and encrypted keys | Optional Litestream S3 replica in Cloudflare R2 | Policy: 30-day object expiry plus daily forced/verified snapshot refresh; lifecycle configuration and restore drill are required | Cloudflare R2 |
-| Derived literature queries, topic/run identifiers and public papers | Query in request memory; public papers only in MCP `.public-papers-v1/shared` cache; owned retrieval copies in SQLite | Public-paper cache has no user content by design; legacy private query/run manifests are purged before MCP serves tools | Railway MCP; selected source APIs |
+| Derived literature queries, topic/run identifiers and public papers | Query in request memory; public papers only in MCP `.public-papers-v1/shared` cache; owned retrieval copies in SQLite | Public-paper cache has no user content by design; legacy private query/run manifests are purged before MCP serves tools | MCP on the Oracle VM; selected source APIs |
 | Trailer request metadata | YouTube embedded player | YouTube’s privacy and storage policies | YouTube/Google when the player loads or plays |
 
 ### External recipients and model policy
@@ -753,12 +753,12 @@ Provider retention policies and deployment verification:
 | --- | --- | --- |
 | [Sentry](https://www.sentry.help/en/articles/13964323-how-long-are-errors-events-stored-in-sentry), technical errors | Earlier Business trial events: 90 days; new Developer events: 30 days | Launch uses the free Developer plan without a payment method. A downgrade does not shorten retention for earlier trial events; verify the active plan in the dashboard |
 | [Honeycomb EU](https://docs.honeycomb.io/get-started/manage-costs/how-honeycomb-calculates-usage/), exported span events | 60 days from ingestion | Event/log retention, not the separate 13-month metrics policy; confirm actual dataset |
-| [Railway](https://docs.railway.com/observability/logs), application stdout | Hobby 7 days; Pro 30 days (Free 3; Trial 7; Enterprise up to 90) | The selected plan is not established by source. Upgrading restores previously hidden history: do not promise physical erasure at the lookback deadline |
+| Oracle VM container logs, application stdout | Rotated at 3 files × 20 MB per container (`deploy/oracle/cloud-init.yaml`), so the period depends on volume | Held only on the VM's boot volume; recreating a container discards its logs. Verify the Compose logging settings on the VM |
 | [Cloudflare Workers Logs and Traces](https://developers.cloudflare.com/workers/observability/logs/workers-logs/), frontend Worker request metadata | Logs: Workers Free 3 days, Paid 7 days; traces 7 days. From 1 December 2026 both move to [Cloudflare Observability pricing](https://developers.cloudflare.com/observability/pricing/) with 7-day retention | Enabled since 2026-11-13 by the `observability` block in `wrangler.jsonc` (logs, traces and Issues at 100% sampling); the block must stay, or the next deploy turns them off. Actual plan needs confirmation; these are application logs, not all infrastructure/security records |
 
 Check dashboards, processor contracts and applicable transfer arrangements
 whenever a provider, plan or processor changes, and update this table on any
-mismatch. Do not invent a selected Railway/Workers tier or
+mismatch. Do not invent a selected Workers tier or
 claim configured periods from public plan documentation alone.
 
 ## Incidents
