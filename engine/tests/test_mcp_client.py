@@ -232,3 +232,43 @@ async def test_cancelling_a_waiting_call_does_not_release_an_occupied_slot() -> 
         release.set()
     assert await asyncio.gather(*held) == ["ok"] * 8
     assert await client.call_tool("search_pubmed") == "ok"
+
+
+async def test_initialize_retries_while_a_sleeping_server_wakes(
+    monkeypatch: pytest.MonkeyPatch,
+    _patch_mcp_seam: type[FakeMultiServerMCPClient],
+) -> None:
+    monkeypatch.setattr(mcp_client_module, "INITIALIZE_RETRY_DELAYS_SECONDS", (0.0, 0.0))
+    attempts = 0
+
+    async def waking_get_tools(self: Any) -> list[Any]:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise ConnectionError("waking")
+        return [string_tool("t1", "ok")]
+
+    monkeypatch.setattr(_patch_mcp_seam, "get_tools", waking_get_tools)
+    client = MCPToolClient(
+        server_configs={"s1": {"transport": "streamable_http", "url": "http://s1.test/mcp"}}
+    )
+
+    await client.initialize()
+
+    assert attempts == 3
+    assert client._tools_dict is not None and "t1" in client._tools_dict
+
+
+async def test_initialize_gives_up_after_the_last_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    _patch_mcp_seam: type[FakeMultiServerMCPClient],
+) -> None:
+    monkeypatch.setattr(mcp_client_module, "INITIALIZE_RETRY_DELAYS_SECONDS", (0.0,))
+    _patch_mcp_seam.error = ConnectionError("down")
+    client = MCPToolClient(
+        server_configs={"s1": {"transport": "streamable_http", "url": "http://s1.test/mcp"}}
+    )
+
+    with pytest.raises(ConnectionError):
+        await client.initialize()
+    assert client._tools_dict is None

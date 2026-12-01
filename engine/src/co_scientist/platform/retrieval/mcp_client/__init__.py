@@ -16,6 +16,10 @@ from co_scientist.core.exceptions import MCPToolTimeoutError
 
 logger = logging.getLogger(__name__)
 
+# A sleeping MCP service takes seconds to wake; retry the first connection so a
+# run does not skip retrieval because the server was idle.
+INITIALIZE_RETRY_DELAYS_SECONDS: tuple[float, ...] = (2.0, 5.0, 10.0)
+
 
 if TYPE_CHECKING:
     from co_scientist.platform.retrieval.config import ToolRegistry
@@ -340,7 +344,15 @@ class MCPToolClient:
             cast(dict[str, Connection], self._server_configs), handle_tool_errors=False
         )
         # Publish only after every server has yielded complete tool indexes.
-        tools = await client.get_tools()
+        for delay in (*INITIALIZE_RETRY_DELAYS_SECONDS, None):
+            try:
+                tools = await client.get_tools()
+                break
+            except Exception as exc:
+                if delay is None:
+                    raise
+                logger.info("MCP connect failed (%s); retry in %ss", type(exc).__name__, delay)
+                await asyncio.sleep(delay)
         self._client = client
         self._index_tools(tools)
 
