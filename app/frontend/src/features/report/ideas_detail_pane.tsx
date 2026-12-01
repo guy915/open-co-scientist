@@ -312,17 +312,6 @@ function HypothesisDetailSections({
       aria-label="Hypothesis detail"
     >
       <DetailSection title={SECTIONS.overview}>
-        {hypothesis.screened && (
-          <details className="mb-3 rounded border border-th-border p-3 text-sm">
-            <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-th-ring">
-              Screened, not deep-verified
-            </summary>
-            <p className="mt-2">
-              This idea passed the safety screen and a screening review. It was
-              not selected for finalist review or deep verification.
-            </p>
-          </details>
-        )}
         <p>{hypothesis.statement}</p>
       </DetailSection>
 
@@ -539,7 +528,7 @@ function MatchHistoryItem({
       </p>
       <p>{match.rationale || 'No match rationale was recorded.'}</p>
       {transcript && (
-        <MatchTranscriptDisclosure
+        <MatchTranscript
           transcript={transcript}
           selectedSide={selectedTranscriptSide(
             match,
@@ -579,7 +568,7 @@ function selectedTranscriptSide(
   return (verdict === '1') === (match.winner_id === hypothesisId) ? '1' : '2';
 }
 
-function MatchTranscriptDisclosure({
+function MatchTranscript({
   transcript,
   selectedSide,
 }: {
@@ -588,8 +577,10 @@ function MatchTranscriptDisclosure({
 }) {
   if (!transcript.turns.length) return null;
   return (
-    <details>
-      <summary>Debate transcript ({transcript.turns.length} turns)</summary>
+    <div className="mt-1">
+      <p>
+        <strong>Debate transcript ({transcript.turns.length} turns)</strong>
+      </p>
       <ol className="mt-2 flex flex-col gap-2">
         {transcript.turns.map(turn => {
           const selectedWasPresentedFirst = turn.first === selectedSide;
@@ -606,7 +597,7 @@ function MatchTranscriptDisclosure({
           );
         })}
       </ol>
-    </details>
+    </div>
   );
 }
 

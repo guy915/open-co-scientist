@@ -1,6 +1,6 @@
 import type {ClaimEvidenceRow, MatchRow, Review} from '@/shared/api/runs';
 import {makeHypothesis} from '@/shared/testing/fixtures';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {render, screen} from '@testing-library/react';
 import {describe, expect, it, vi} from 'vitest';
 import {HypothesisDetail} from './ideas_detail_pane';
 
@@ -208,11 +208,8 @@ describe('ideas detail pane', () => {
     expect(eloLabels[0].parentElement).toHaveTextContent('Elo change: -14');
     expect(eloLabels[1].parentElement).toHaveTextContent('Elo change: +18');
 
-    const summary = screen.getByText('Debate transcript (2 turns)');
-    const disclosure = summary.closest('details');
-    expect(disclosure).not.toHaveAttribute('open');
-    fireEvent.click(summary);
-    expect(disclosure).toHaveAttribute('open');
+    const heading = screen.getByText('Debate transcript (2 turns)');
+    expect(heading.closest('details')).toBeNull();
     expect(screen.getByText('Turn 1:').parentElement).toHaveTextContent(
       'selected hypothesis was presented as Hypothesis 1; this turn favored it.',
     );
